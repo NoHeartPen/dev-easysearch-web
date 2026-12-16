@@ -128,6 +128,7 @@ class MyTestCase(unittest.TestCase):
         test_word = "test"
         ok = 0
         fail = 0
+        errors = []
         total = len(items)
 
         start_all = time.time()

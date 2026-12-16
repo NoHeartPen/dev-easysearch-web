@@ -180,12 +180,11 @@ export function visibleCheckedResults(checkedTags) {
  * @param {string} word
  */
 function createWantSearchButton(word) {
-  $('#want-search-container').append(`
-            <button class="btn btn-outline-primary me-2 mb-1
-btn-sm want-search" value="${word}">
-                ${word}
-            </button>
-        `);
+  const $button = $('<button>')
+      .addClass('btn btn-outline-primary me-2 mb-1 btn-sm want-search')
+      .val(word)
+      .text(word);
+  $('#want-search-container').append($button);
 }
 
 /**
@@ -478,9 +477,11 @@ $('#review-table-body').on('click', '.context-cell', function () {
     }
 
     // 创建编辑框
-    const $textarea = $(`
-        <textarea class="form-control context-edit" data-index="${index}" style="min-height: 60px;">${currentContent}</textarea>
-    `);
+    const $textarea = $('<textarea>')
+        .addClass('form-control context-edit')
+        .attr('data-index', index)
+        .css('min-height', '60px')
+        .val(currentContent);
 
     // 替换单元格内容为编辑框
     $cell.empty().append($textarea);
