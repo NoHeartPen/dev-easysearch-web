@@ -3,7 +3,6 @@ import {initializeEvents} from "static/src/dom";
 
 
 $(document).ready(function () {
-    checkDb();
+    checkDb().catch(error => console.error('初始化链接失败', error));
     initializeEvents();
-})
-;
+});

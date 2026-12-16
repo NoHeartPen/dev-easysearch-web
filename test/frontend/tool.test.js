@@ -246,3 +246,6 @@ describe('getCursorWord', () => {
     expect(result).toStrictEqual(undefined);
   });
 });
+it.each(['', '   ', '...'])('句尾没有英文单词时返回空列表 [%s]', text => {
+  expect(getCursorEnglishWord(text, text.length)).toEqual([]);
+});

@@ -31,27 +31,10 @@ export function getCursorEnglishWord(textareaText, position) {
     end++;
   }
 
-  let word;
-  if (position === (textareaText.length)) {
-    // 说明光标位于句尾
-    let matchWord = textareaText.match(/\w+/g);
-    if (matchWord) {
-      // 返回离句尾最近的一个单词即可
-      word = matchWord[matchWord.length - 1];
-    } else {
-      // 理论上来说不可能匹配不到，因为调用这个方法的前提是存在英文字符
-      new Error('光标位于句尾，但是未匹配到单词');
-    }
-  } else {
-    word = textareaText.substring(start, end);
-  }
-
-  if (!word.includes('_')) {
-    // 单词中不包含下划线，直接返回单词
-    return [word];
-  }
-  // 按照下划线分割单词
-  return word.split('_');
+  const word = position === textareaText.length
+      ? textareaText.match(/\w+/g)?.at(-1)
+      : textareaText.substring(start, end);
+  return word?.split('_') ?? [];
 }
 
 /**
@@ -73,55 +56,18 @@ export function getCursorWord(text, cursorText, position, pattern) {
     throw new Error('光标位置超出文本长度');
   }
 
-  if (pattern === 'after') {
-    if (position === text.length) {
-      // 光标位于句尾，但用户要求查询光标后的单词，所以返回 undefined
-      return;
-    }
-  } else {
-    if (position === 0) {
-      // 光标位于句首，但用户要求查询光标前的单词，所以返回 undefined
-      return;
-    }
+  const after = pattern === 'after';
+  if (position === (after ? text.length : 0)) {
+    return;
   }
 
   if (/^[A-Za-z\s.,!?]+$/.test(text)) {
-    // 如果光标前后全是英文，会尽量使用空格自动判断单词边界
     return getCursorEnglishWord(text, position);
   }
 
-  // 完整的上下文并非纯英文文本
-  if (/^[a-zA-Z]+$/.test(cursorText) && cursorText.includes(' ')) {
-    // 如果光标后是纯英文文本，且有空格，那么基于空格分割单词
-    let start = position, end = position;
-    while (start > 0 && /\S/.test(text[start - 1])) {
-      start--;
-    }
-    while (end < text.length && /\S/.test(text[end])) {
-      end++;
-    }
-    return [text.substring(start, end)];
-  } else {
-    // 不全是英文，且没有空格，基于中英文直接分割单词
-    // 注意【test1中文test2测试】如果光标在【测试】，那么返回应该返回test2
-    const CursorWords = cursorText.match(/[a-zA-Z]+/g);
-    if (CursorWords === null) {
-      // 全中文
-      if (pattern === 'after') {
-        // 返回光标后的所有文字
-        return [text.substring(position, text.length)];
-      } else {
-        // 返回光标前的所有文字
-        return [text.substring(0, position)];
-      }
-    } else {
-      if (pattern === 'after') {
-        // 查找光标后的第一个单词
-        return [CursorWords[0]];
-      } else {
-        // 查找光标前的第一个单词，是提取的单词中的最后一个
-        return [CursorWords[CursorWords.length - 1]];
-      }
-    }
+  const words = cursorText.match(/[a-zA-Z]+/g);
+  if (words) {
+    return [after ? words[0] : words.at(-1)];
   }
+  return [after ? text.slice(position) : text.slice(0, position)];
 }
