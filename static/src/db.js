@@ -9,60 +9,17 @@ import {
 } from 'static/src/dom';
 import {doSearch} from 'static/src/apifetch';
 
-/**
- *  获取初默认的链接 JSON 配置文件
- * @returns {Promise<any>}
- */
-function getInitDb() {
-    return fetch('/init-urls', {
-        method: "POST",
-    })
-        .then(response => {
-            if (!response.ok) {
-                throw new Error('Network response was not ok');
-            }
-            return response.json();
-        })
-        .catch(error => {
-            console.error('获取初始化链接配置失败', error);
-            throw error;
-        });
-}
+// 数字字符串是现有 IndexedDB 链接主键，其他键存储初始化状态。
+const isLinkKey = key => /^\d+$/.test(key);
 
-/**
- * 获取默认的链接配置
- * @returns {Promise<void>}
- */
 async function initializeData() {
-    try {
-        // 等待获取初始数据
-        const initialData = await getInitDb();
-
-        // 向浏览器写入数据
-        await Promise.all(initialData.map((item, index) => {
-            // FIXME 暂时使用数字 id 区分不同的链接
-            return localforage.setItem(`${index}`, item).then(() => {
-                console.log(`${index} 存储成功`);
-            }).catch(err => {
-                console.error(`${item} 失败`, err);
-            });
-        }));
-    } catch (error) {
-        console.error('初始化数据时发生错误:', error);
+    const response = await fetch('/init-urls', {method: 'POST'});
+    if (!response.ok) {
+        throw new Error('获取初始化链接配置失败');
     }
-}
-
-/**
- * 初始化链接数据库，同时初始化渲染元素
- * @returns {Promise<void>}
- */
-export async function initializeDb() {
-    try {
-        await initializeData();
-        processTagsAndLinks();
-    } catch (error) {
-        console.error('init db error:', error);
-    }
+    const links = await response.json();
+    await Promise.all(links.map((link, index) => localforage.setItem(String(index), link)));
+    await localforage.setItem('init-visit', true);
 }
 
 /**
@@ -72,14 +29,11 @@ export async function initializeDb() {
  * @returns {Promise<void>}
  */
 export async function creatResultLinks(word, $searchList) {
-    try {
-        await localforage.iterate((value, key) => {
+    await localforage.iterate((value, key) => {
+        if (isLinkKey(key)) {
             createResultLink(value, key, word, $searchList);
-        });
-
-    } catch (error) {
-        console.error('初始化链接出错:', error);
-    }
+        }
+    });
 }
 
 /**
@@ -88,38 +42,19 @@ export async function creatResultLinks(word, $searchList) {
  * @returns {Promise<void>}
  */
 export async function checkResultInBackend(word) {
-    // TODO 只向后台提交最少的信息，用构建的URL可能不是最好的选择
-    let needCheckLinksMap = {};
+    const links = [];
     await localforage.iterate((value, key) => {
-        if (// 默认使用纯数字作为URL链接的索引
-            /^\d+$/.test(key) &&
-            // 不检查网站是否存在相关搜索结果
-            value["need_check"] !== false &&
-            // 未定义检查方法
-            value["check_method"] !== ''
-        ) {
-            needCheckLinksMap[key] = {
+        if (isLinkKey(key) && value.need_check !== false && value.check_method === 'get') {
+            links.push({
                 url_index: key,
-                search_url: value['search_url'].replace('{w}', word),
-                check_method: value["check_method"],
-                not_found_text: value["not_found_text"]
-            };
+                search_url: value.search_url.replace('{w}', word),
+                check_method: value.check_method,
+                not_found_text: value.not_found_text
+            });
         }
     });
-
-    // FIXME 将对象转换为数组 尝试优化
-    let needCheckLinks = Object.entries(needCheckLinksMap).map(([url, data]) => {
-        return {
-            search_url: data.search_url,
-            url_index: data.url_index,
-            check_method: data.check_method,
-            not_found_text: data.not_found_text
-        };
-    });
-    let response = await doSearch(needCheckLinks);
-    if (!response.ok) {
-        throw new Error('网络响应不正常');
-    }
+    if (!links.length) return {};
+    const response = await doSearch(links);
     return response.json();
 }
 
@@ -151,102 +86,54 @@ export function showUrlAllInfo(index) {
 }
 
 
-/**
- * 将修改后的数据保存到数据库，同时重新渲染画面。
- * @param index{String} 保存时使用的索引，纯数字
- * @param updatedData{object} URL 的所有配置数据
- */
+async function applyLinkChange(change) {
+    try {
+        await change;
+        bootstrap.Modal.getInstance(document.getElementById('dataModal'))?.hide();
+        await processTagsAndLinks();
+    } catch (err) {
+        console.error('更新链接时出错:', err);
+    }
+}
+
 export function updateData2Db(index, updatedData) {
-    localforage.setItem(index, updatedData).then(function () {
-        console.log('数据已更新');
-        // TODO need refactor 180 关闭模态弹窗
-        const modal = bootstrap.Modal.getInstance(document.getElementById('dataModal'));
-        modal.hide();
-    }).then(function () {
-        // 重新渲染修改后的链接
-        processTagsAndLinks();
-    }).catch(function (err) {
-        console.error('保存数据时出错:', err);
-    });
+    return applyLinkChange(localforage.setItem(index, updatedData));
 }
 
-/**
- * 删除指定索引的数据，同时重新渲染画面。
- * @param index{String} 保存时使用的索引，纯数字
- */
 export function deleteDataFromDb(index) {
-    localforage.removeItem(index).then(function () {
-        console.log('数据已更新');
-        // TODO need refactor 162 关闭模态弹窗
-        const modal = bootstrap.Modal.getInstance(document.getElementById('dataModal'));
-        modal.hide();
-    }).then(function () {
-        // 重新渲染修改后的链接
-        processTagsAndLinks();
-    }).catch(function (err) {
-        console.error('保存数据时出错:', err);
-    });
+    return applyLinkChange(localforage.removeItem(index));
 }
 
-/**
- * 基于数据库中的数据，渲染标签复选框和搜索结果
- */
-export function processTagsAndLinks() {
-    // 清空原来渲染结果
+async function processTagsAndLinks() {
     $('#resultsList').empty();
     $('#table-url-links-container').empty();
-
-    // 读取数据库
-    let allTags = new Set();
-    localforage.iterate((value, key) => {
-        // 链接以【1:{}】类似的形式存储
-        if (value !== undefined && /^\d+$/.test(key)) {
-            // 基于读取的数据渲染链接
-            initCreateLink(value, key);
-            // 读取链接中包含的标签信息
-            const tags = value["tags"] ? value["tags"].split(',').map(tag => tag.trim()) : [];
-            // 仅在标签不存在时添加
-            tags.forEach(tag => {
-                if (!allTags.has(tag)) {
-                    allTags.add(tag);
-                }
-            });
+    const allTags = new Set();
+    await localforage.iterate((value, key) => {
+        if (!isLinkKey(key)) return;
+        initCreateLink(value, key);
+        for (const tag of (value.tags || '').split(',')) {
+            if (tag.trim()) allTags.add(tag.trim());
         }
-    }).then(() => {
-            // 基于读取的数据渲染标签
-            initCreateTags(allTags);
-        }
-    ).catch(function (err) {
-        console.error("读取数据时出错", err);
     });
+    initCreateTags(allTags);
 }
 
 /**
  * 从数据库读取搜索链接数据，同时渲染到屏幕上
  * 如果是第一次访问，那么读取后再渲染
  */
-export function checkDb() {
+export async function checkDb() {
     localforage.config({
         driver: localforage.INDEXEDDB,
         name: 'easySearch',
         version: 1,
         storeName: 'userData',
         description: '用户数据存储'
-    })
-    localforage.getItem("init-visit").then(function (initVisitFlag) {
-        // 通过 initVisitFlag 是否为 null 判断是否第一次访问网站
-        if (initVisitFlag === null) {
-            localforage.setItem("init-visit", true).then(function () {
-                initializeDb().then(
-                    // TODO 用户第一次访问且渲染成功，考虑进行相关引导
-                )
-            });
-        } else {
-            processTagsAndLinks();
-        }
-        // 保存当前已经使用了的索引
-        getUsedIndexes();
-    })
+    });
+    if (await localforage.getItem('init-visit') === null) {
+        await initializeData();
+    }
+    await processTagsAndLinks();
 }
 
 /*
@@ -264,51 +151,13 @@ export function loadCheckedTags() {
     }
 }
 
-/**
- * 获取已使用的索引
- * @returns {Promise<number>} 当前已经使用了的索引
- */
-async function getUsedIndexes() {
-    try {
-        const keys = await localforage.keys();
-        const usedIndexes = new Set();
-        keys.forEach(function (key) {
-            usedIndexes.add(Number.parseInt(key, 10));
-        });
-        console.log('已使用的索引:', Array.from(usedIndexes));
-        // 获取下一个可用的索引
-        // TODO need refactor
-        return getNextAvailableIndex(usedIndexes);
-    } catch (err) {
-        console.error('获取索引时出错:', err);
-        throw err;
-    }
+export async function getNextAvailableIndex() {
+    const keys = await localforage.keys();
+    const used = new Set(keys.filter(isLinkKey).map(Number));
+    let index = 0;
+    while (used.has(index)) index++;
+    return index;
 }
-
-/**
- * 获取下一个可用索引
- * @param usedIndexes {Set<number>} 已使用的索引
- * @returns {number} 下一个可用索引
- */
-async function getNextAvailableIndex(usedIndexes) {
-    let currentIndex = -1;
-    while (usedIndexes.has(currentIndex + 1)) {
-        currentIndex++;
-    }
-    return currentIndex + 1;
-}
-
-// TODO should put it in DOM.js
-$('#addUrlLink').on('click', async function () {
-    try {
-        const nextAvailableIndex = await getUsedIndexes();
-        $('#index_id').val(nextAvailableIndex);
-        const modal = new bootstrap.Modal($('#dataModal')[0]);
-        modal.show();
-    } catch (err) {
-        console.error('处理点击事件时出错:', err);
-    }
-});
 
 /**
  * 导出数据到 JSON 文件
@@ -341,7 +190,7 @@ function downloadJsonFile(transformedData) {
 /**
  * 读取所有数据并导出为 JSON 格式
  */
-$("#exportLinks").on('click', function () {
+export function exportLinks() {
     const transformedData = [];
     localforage.iterate(function (value) {
         transformedData.push({
@@ -363,4 +212,4 @@ $("#exportLinks").on('click', function () {
     }).catch(function (err) {
         console.error(err);
     });
-})
+}

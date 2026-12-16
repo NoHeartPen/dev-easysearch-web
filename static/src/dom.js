@@ -4,6 +4,8 @@ import {
     checkResultInBackend,
     creatResultLinks,
     deleteDataFromDb,
+    getNextAvailableIndex,
+    exportLinks,
     loadCheckedTags,
     showUrlAllInfo,
     updateData2Db,
@@ -89,14 +91,26 @@ function updateStatusIcon(url_index, status) {
   }
 }
 
-/**
- * 【猜你想查】按钮触发搜索事件
- */
-$('#want-search-container').on('click', 'button.want-search', function() {
-  const wantSearchWord = $(this).val();
-  // TODO 提取下面的方法
-  $('#wordInput').val(wantSearchWord);
+$('#exportLinks').on('click', exportLinks);
+
+$('#addUrlLink').on('click', async function () {
+    try {
+        const nextAvailableIndex = await getNextAvailableIndex();
+        $('#index_id').val(nextAvailableIndex);
+        const modal = new bootstrap.Modal($('#dataModal')[0]);
+        modal.show();
+    } catch (err) {
+        console.error('处理点击事件时出错:', err);
+    }
+});
+
+function searchWord(word) {
+  $('#wordInput').val(word);
   $('#searchButton').click();
+}
+
+$('#want-search-container').on('click', 'button.want-search', function() {
+  searchWord($(this).val());
 });
 
 // 点击编辑界面的表格时显示对应的编辑界面
@@ -124,13 +138,13 @@ $('#saveChanges').on('click', function() {
     show_in_start: $('#show_in_start').is(':checked'),
     no_result_not_show: $('#no_result_not_show').is(':checked'),
   };
-  updateData2Db(index, updatedData);
+  void updateData2Db(index, updatedData);
 });
 
 $('#deleteLink').on('click', function() {
   const rowId = $('#index_id').val();
   const index = rowId.match(/\d+/)[0];
-  deleteDataFromDb(index);
+  void deleteDataFromDb(index);
 });
 
 /**
@@ -204,20 +218,16 @@ function createWantSearchButtons(wantSearchWords) {
       createWantSearchButton(word);
     });
   }
-  // TODO 反馈按钮，用于向收集尚未收录在非辞書中的单词
 }
 
 /**
  * 在语境框内双击时搜索单词
  */
-function doubleClickSearch() {
-  // TODO 参数是自定义的按钮代码，注意使用枚举的类型
-  const doubleClickKeyName = 'Shift';
+function doubleClickSearch(doubleClickKeyName = 'Shift') {
   const $textarea = $('#contextInput');
   let pressCount = 0;
   let pressTimeout;
   $($textarea).on('keydown', function(event) {
-    // TODO 允许自定义按键，区分左右按键
     if (event.key === doubleClickKeyName) {
       pressCount++;
       // 如果已经计数到 2，查找单词
@@ -271,7 +281,7 @@ export function initCreateTags(allTags) {
 /**
  * 点击搜索按钮时调用 Search API判断结果后渲染链接
  */
-function clickSearchButton() {
+async function clickSearchButton() {
   const word = $('#wordInput').val();
   // 未输入文字时不搜索
   if (word === '') {
@@ -284,26 +294,24 @@ function clickSearchButton() {
   $('.result-area').show();
 
   // 基于数据库重新构建搜索链接，链接构建成功后，再向后台提交搜索结果
-  creatResultLinks(word, $resultsList).then(() => {
-    // 重新构建链接后只显示含有相关标签的元素
-    filterResults();
-    const resultLinks = $resultsList.find('a');
+  await creatResultLinks(word, $resultsList);
+  // 重新构建链接后只显示含有相关标签的元素
+  filterResults();
+  const resultLinks = $resultsList.find('a');
 
-    resultLinks.each(function(index) {
-      const $link = $(this);
-      const autoOpen = $link.data('auto-open');
+  resultLinks.each(function(index) {
+    const $link = $(this);
+    const autoOpen = $link.data('auto-open');
 
-      if (autoOpen) {
-        // 由于浏览器限制，批量打开大量 URL 需要间隔 500 ms
-        setTimeout(() => {
-          window.open($link.attr('href'), '_blank', 'noopener,noreferrer');
-        }, index * 500);
-      }
-    });
-      checkResultInBackend(word).then(checkResults => {
-          updateStatusIcons(checkResults);
-    });
+    if (autoOpen) {
+      // 由于浏览器限制，批量打开大量 URL 需要间隔 500 ms
+      setTimeout(() => {
+        window.open($link.attr('href'), '_blank', 'noopener,noreferrer');
+      }, index * 500);
+    }
   });
+  const checkResults = await checkResultInBackend(word);
+  updateStatusIcons(checkResults);
 }
 
 /**
@@ -524,7 +532,7 @@ export function initializeEvents() {
   });
 
   $('#searchButton').on('click', function() {
-    clickSearchButton();
+    clickSearchButton().catch(error => console.error('检查搜索结果失败', error));
       const searchWord = $('#wordInput').val();
       const contextInput = $('#contextInput').val();
       const userSearchLog = JSON.parse(localStorage.getItem('userSearchLog')) || [];

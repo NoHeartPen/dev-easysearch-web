@@ -95,14 +95,16 @@ async def async_do_get_request(url: str, headers: Optional[dict] = None) -> str:
     if headers is None:
         headers = {"User-Agent": DEFAULT_HEADER}
     try:
-        async with asyncio.timeout(15.0):
-            async with httpx.AsyncClient(follow_redirects=True) as client:
-                resp = await client.get(url, headers=headers)
-                if resp.status_code == 404 or resp.status_code == 403:
-                    return ""
+        async with (
+            asyncio.timeout(15.0),
+            httpx.AsyncClient(follow_redirects=True) as client,
+        ):
+            resp = await client.get(url, headers=headers)
+            if resp.status_code in (403, 404):
+                return ""
 
-                resp.raise_for_status()
-                return resp.text
+            resp.raise_for_status()
+            return resp.text
     except TimeoutError:
         return ""
 
